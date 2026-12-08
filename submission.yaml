@@ -13,7 +13,7 @@
 # limitations under the License.
 
 name: theexperiment-ple
-model_api: google-cloud/gemini-3.8-flash
+model_api: gemini/gemini-3.5-flash
 install: >-
   uv venv --python 3.12 /opt/harness/venv
   && uv pip install --python /opt/harness/venv/bin/python -r {src}/requirements.txt
