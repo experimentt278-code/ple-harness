@@ -13,7 +13,11 @@
 # limitations under the License.
 
 name: theexperiment-ple
-model_api: gemini/gemini-3.5-flash
+model_api: openai-compatible/ple-relay
+# Local dev only: the workflow starts relay.py on the runner and passes the real
+# --model-base-url. This placeholder keeps the spec valid; the submitted entry
+# names a google-cloud/<id> model instead.
+model_base_url: https://llm.example.org/v1
 install: >-
   uv venv --python 3.12 /opt/harness/venv
   && uv pip install --python /opt/harness/venv/bin/python -r {src}/requirements.txt
@@ -21,4 +25,4 @@ serve: /opt/harness/venv/bin/python {src}/serve.py
 # gpt-oss 120B's context window is 131,072 tokens: compact the prompt at 90,000, which leaves room for the default
 # 32,000-token reply (raise it for a model with a larger window)
 env:
-  COMPACT_AT_TOKENS: "250000"
+  COMPACT_AT_TOKENS: "200000"
