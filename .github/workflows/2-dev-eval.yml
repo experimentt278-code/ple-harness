@@ -1,0 +1,71 @@
+name: dev-eval
+
+on:
+  workflow_dispatch:
+    inputs:
+      tasks:
+        description: "Comma-separated dev task ids (empty = all 29)"
+        required: false
+        default: "wind-diaphragm-shear"
+      trials:
+        description: "Parallel task containers"
+        required: false
+        default: "1"
+
+permissions:
+  contents: write
+
+env:
+  # First entry of each list is the preferred tier; the relay drops to the next
+  # entry only when the one above is rate-limited or out of daily budget.
+  OPENROUTER_MODELS: "nvidia/nemotron-3-ultra-550b-a55b:free,~recursive/flint-latest:free,google/gemma-4-31b-it:free"
+  GEMINI_MODELS: "gemini-3.8-flash,gemini-3.5-flash,gemini-flash-latest,gemini-2.5-flash,gemini-3.1-pro-preview,gemma-4-31b-it"
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: harness
+      - uses: actions/checkout@v4
+        with:
+          repository: google-research/ple
+          path: ple
+      - uses: astral-sh/setup-uv@v5
+      - name: Install harbor
+        run: uv tool install harbor==0.20.0 --with websockets
+      - name: Start model relay
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          USAGE_LOG: /tmp/relay-usage.jsonl
+        run: |
+          cd harness
+          nohup python3 relay.py > /tmp/relay.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://localhost:8787/healthz >/dev/null && break; sleep 1; done
+          curl -s http://localhost:8787/healthz; echo
+      - name: Run dev set
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          MODEL_API_KEY: relay-local
+        run: |
+          cd ple
+          ARGS=""
+          if [ -n "${{ inputs.tasks }}" ]; then ARGS="--tasks ${{ inputs.tasks }}"; fi
+          uv run python eval/run.py ../harness $ARGS --trials ${{ inputs.trials }} --model-base-url http://localhost:8787/v1 --out ../runs/ci
+      - name: Results
+        if: always()
+        run: |
+          cat /tmp/relay.log 2>/dev/null
+          curl -s http://localhost:8787/healthz 2>/dev/null; echo
+          mkdir -p runs/ci && cp /tmp/relay-usage.jsonl runs/ci/ 2>/dev/null || true
+          cat runs/ci/results.json 2>/dev/null | head -c 8000
+      - name: Upload run
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dev-run
+          path: runs/ci
+          if-no-files-found: warn
